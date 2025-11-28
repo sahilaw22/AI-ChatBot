@@ -39,3 +39,5 @@ desktop.ini
 # Build
 dist/
 build/
+.vercel
+.env*.local

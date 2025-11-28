@@ -1,0 +1,8 @@
+Data Structures & Algorithms - Sem 3
+
+Topics:
+- Arrays, Linked Lists, Stacks, Queues
+- Trees (BST), Graphs, Traversals
+- Sorting & Searching: QuickSort, MergeSort, Binary Search
+- Hashing, Complexity Analysis, Recursion
+- Practice: implement common DS and solve problems on arrays and trees.

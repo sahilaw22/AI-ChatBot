@@ -8,8 +8,53 @@
 // Configuration & Constants
 // ----------------------------------------------------------------------------
 
-// Backend API endpoint (update this when you deploy your backend server)
-const API_BASE = 'http://localhost:4000/api';
+// Backend API endpoint (runtime-configurable).
+// In Vercel (or when hosting frontend and serverless functions together) we
+// use same-origin `/api` by default. If you want to point to an external
+// backend, set `window.__API_BASE__` to its root (no trailing slash).
+let API_ROOT = (typeof window !== 'undefined' && typeof window.__API_BASE__ !== 'undefined')
+  ? String(window.__API_BASE__).replace(/\/$/, '')
+  : '';
+let API_BASE = (API_ROOT ? API_ROOT : '') + '/api';
+
+// Resolve the best API base at runtime. This helps when the frontend is
+// served from a static server (different origin) but the backend runs on
+// localhost:4000 during development. We probe `/api/health` and fall back to
+// common local backend addresses if needed.
+async function resolveApiBase() {
+  const candidates = [];
+  // Prefer same-origin `/api` when no explicit API_ROOT provided
+  if (!API_ROOT) candidates.push('/api');
+  // Allow explicit runtime override
+  if (API_ROOT) candidates.push(API_ROOT + '/api');
+  // Common local dev fallbacks
+  candidates.push('http://localhost:4000/api');
+  candidates.push('http://127.0.0.1:4000/api');
+
+  const timeoutMs = 2500;
+  for (const c of candidates) {
+    try {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(c.replace(/\/$/, '') + '/health', { signal: controller.signal });
+      clearTimeout(id);
+      if (res && res.ok) {
+        API_BASE = c.replace(/\/$/, '');
+        // ensure API_BASE ends with '/api'
+        if (!API_BASE.endsWith('/api')) API_BASE = API_BASE.replace(/\/$/, '') + '/api';
+        API_ROOT = API_BASE.replace(/\/api\/?$/, '');
+        console.info('Resolved API base to', API_BASE);
+        return API_BASE;
+      }
+    } catch (e) {
+      // ignore and try next candidate
+    }
+  }
+  // If none responded, keep default same-origin '/api'
+  API_BASE = (API_ROOT ? API_ROOT : '') + '/api';
+  console.warn('Could not reach API health; using', API_BASE);
+  return API_BASE;
+}
 
 // Key used to save/load theme preference from browser storage
 const THEME_KEY = 'gcet_theme';
@@ -41,6 +86,7 @@ const MODE_ICONS = {
 
 let userContext = {};         // Stores student info: branch, semester, batch
 let chatHistory = [];         // Array of all chat messages (saved to localStorage)
+let pendingQueries = [];      // Queue of user queries made while offline
 let recognition = null;       // Web Speech API object for voice input
 let isListening = false;      // True when microphone is actively listening
 let voiceHideTimeout = null;  // Timer to auto-hide voice status popup
@@ -49,13 +95,50 @@ let uploadedDoc = null;       // Currently uploaded PDF file (if any)
 let isSheetCollapsed = false; // True when bottom sheet is minimized
 
 // ----------------------------------------------------------------------------
+// Lightweight in-memory response cache (avoid repeated identical prompts)
+// Entries: key -> { ts: Number, payload: Object }
+// Key is computed from text + simple context (branch/semester/userId) to reduce collisions.
+const RESPONSE_CACHE = new Map();
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CACHE_MAX_ENTRIES = 200;
+
+function makeCacheKey(text, context = {}) {
+  try {
+    const k = `${(text || '').trim()}|${context.branch||''}|${context.semester||''}|${getUserId()}`;
+    return k;
+  } catch (e) { return String(text || ''); }
+}
+
+function cacheSet(key, payload) {
+  // simple LRU-ish eviction: if over limit, remove oldest
+  if (RESPONSE_CACHE.size >= CACHE_MAX_ENTRIES) {
+    const first = RESPONSE_CACHE.keys().next().value;
+    if (first) RESPONSE_CACHE.delete(first);
+  }
+  RESPONSE_CACHE.set(key, { ts: Date.now(), payload });
+}
+
+function cacheGet(key) {
+  const e = RESPONSE_CACHE.get(key);
+  if (!e) return null;
+  if ((Date.now() - e.ts) > CACHE_TTL_MS) {
+    RESPONSE_CACHE.delete(key);
+    return null;
+  }
+  return e.payload;
+}
+
+// ----------------------------------------------------------------------------
 // App Initialization
 // ----------------------------------------------------------------------------
 // This runs automatically when the page finishes loading
 
 document.addEventListener('DOMContentLoaded', initApp);
 
-function initApp() {
+async function initApp() {
+  // Resolve API base (attempt same-origin, then localhost fallbacks)
+  await resolveApiBase();
+
   // Step 1: Apply saved theme (light or dark mode)
   const savedTheme = localStorage.getItem(THEME_KEY) || 'light';
   applyTheme(savedTheme);
@@ -90,16 +173,40 @@ function initApp() {
     renderChatHistory();
   }
 
-  // Step 5: Show welcome message if this is first visit
+  // Step 4b: Load demo data from serverless API (if available) to populate quick chips and demo history
+  try {
+    const demoResp = await fetch(`${API_BASE.replace(/\/api\/?$/, '')}/api/demo-data`);
+    if (demoResp && demoResp.ok) {
+      const demo = await demoResp.json();
+      if (demo.quickMessages && Array.isArray(demo.quickMessages)) populateQuickChips(demo.quickMessages);
+      if (demo.chatHistory && Array.isArray(demo.chatHistory) && demo.chatHistory.length > 0) {
+        chatHistory = demo.chatHistory.map(m => ({ role: m.role, content: m.content, timestamp: new Date().toISOString() }));
+        saveChatHistory();
+        renderChatHistory();
+      }
+    }
+  } catch (e) {
+    // ignore demo-data failure — continue with local data
+  }
+
+  // Step 5: Show welcome message if this is first visit and no demo/chat history exists
   if (!chatHistory.length) {
     const welcomeName = userContext.name ? `, ${userContext.name}` : '';
     addBotMessage(`Hi${welcomeName}! I'm your GCET Jammu College Assistant. I can help with academic information, placement guidance, technical queries, and more. What would you like to know? 😊`);
   }
 
+
   // Step 6: Initialize UI components
   updateDocStatus();           // Update PDF upload status text
   initSheetGestures();         // Enable swipe gestures on bottom sheet
   attachFocusAndClickToggles(); // Auto-expand sheet when user clicks input
+  initVoiceSendToggle();       // Initialize voice/send button toggle
+
+  // Load pending queries queue and try to process them when backend becomes available
+  pendingQueries = loadPendingQueue();
+  processPendingQueries();
+  // Poll periodically to check if backend is back
+  setInterval(processPendingQueries, 30000);
 }
 
 // ----------------------------------------------------------------------------
@@ -115,26 +222,13 @@ function renderChatHistory() {
   // Clear existing messages
   chatArea.innerHTML = '';
   
-  // Add each message to the chat
+  // Append each message to the chat (build nodes efficiently)
+  const frag = document.createDocumentFragment();
   chatHistory.forEach(msg => {
-    const wrapper = document.createElement('div');
-    wrapper.className = `message ${msg.role}`; // 'user' or 'bot'
-    
-    const text = msg.content || msg.text;
-    
-    if (msg.isHtml) {
-      // For structured responses (timetables, PDFs, etc.)
-      wrapper.innerHTML = text;
-    } else {
-      // For simple text messages
-      const bubble = document.createElement('div');
-      bubble.className = 'message-bubble';
-      bubble.textContent = text;
-      wrapper.appendChild(bubble);
-    }
-    
-    chatArea.appendChild(wrapper);
+    const node = createMessageElement(msg);
+    frag.appendChild(node);
   });
+  chatArea.appendChild(frag);
   
   scrollToBottom();
 }
@@ -144,28 +238,57 @@ function saveChatHistory() {
   localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
 }
 
+function createMessageElement(msg) {
+  const wrapper = document.createElement('div');
+  const isRecent = msg.timestamp && (Date.now() - new Date(msg.timestamp).getTime() < 2000);
+  wrapper.className = `message ${msg.role}` + (isRecent ? ' recent' : '');
+
+  // Attach pendingId for later replacement if present
+  if (msg.pendingId) wrapper.dataset.pendingId = msg.pendingId;
+
+  const text = msg.content || msg.text || '';
+  if (msg.isHtml) {
+    const inner = document.createElement('div');
+    inner.className = 'message-bubble';
+    inner.innerHTML = text;
+    wrapper.appendChild(inner);
+  } else {
+    const bubble = document.createElement('div');
+    bubble.className = 'message-bubble';
+    bubble.textContent = text;
+    wrapper.appendChild(bubble);
+  }
+  return wrapper;
+}
+
+function appendMessageToChat(msg) {
+  const chatArea = document.getElementById('chatArea');
+  if (!chatArea) return;
+  const node = createMessageElement(msg);
+  chatArea.appendChild(node);
+  // small animation kick
+  requestAnimationFrame(() => {
+    node.classList.add('recent');
+    setTimeout(() => node.classList.remove('recent'), 900);
+    scrollToBottom();
+  });
+}
+
 function addUserMessage(text) {
   // Add a new user message to the chat
-  chatHistory.push({ 
-    role: 'user', 
-    content: text, 
-    timestamp: new Date().toISOString() 
-  });
+  const msg = { role: 'user', content: text, timestamp: new Date().toISOString() };
+  chatHistory.push(msg);
   saveChatHistory();
-  renderChatHistory();
+  appendMessageToChat(msg);
 }
 
 function addBotMessage(text, isHtml = false) {
   // Add a new bot response to the chat
   // isHtml = true for timetables, PDFs, etc.
-  chatHistory.push({ 
-    role: 'bot', 
-    content: text, 
-    isHtml, 
-    timestamp: new Date().toISOString() 
-  });
+  const msg = { role: 'bot', content: text, isHtml, timestamp: new Date().toISOString() };
+  chatHistory.push(msg);
   saveChatHistory();
-  renderChatHistory();
+  appendMessageToChat(msg);
 }
 
 // ----------------------------------------------------------------------------
@@ -186,6 +309,20 @@ function sendQuickMessage(text) {
   if (!input) return;
   input.value = text;
   sendMessage();
+}
+
+function populateQuickChips(messages) {
+  const row = document.querySelector('.chip-row');
+  if (!row) return;
+  row.innerHTML = '';
+  messages.forEach(msg => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip';
+    btn.textContent = msg;
+    btn.addEventListener('click', () => sendQuickMessage(msg));
+    row.appendChild(btn);
+  });
 }
 
 function showTypingIndicator() {
@@ -224,8 +361,23 @@ async function sendMessage() {
   // Add user's message to chat
   addUserMessage(text);
   input.value = ''; // Clear input field
+  autoResizeMessageInput(input);
+  handleInputChange();
   showTypingIndicator();
-  
+  // Use cache first if available
+  const cacheKey = makeCacheKey(text, userContext);
+  const cached = cacheGet(cacheKey);
+  if (cached) {
+    // Use cached payload immediately
+    hideTypingIndicator();
+    if (cached.ok) {
+      handleStructuredResponse(cached);
+    } else {
+      addBotMessage(cached.message || 'How else can I assist you?');
+    }
+    return;
+  }
+
   try {
     // Try to send message to backend server
     const res = await fetch(`${API_BASE}/query`, {
@@ -240,22 +392,29 @@ async function sendMessage() {
         }
       })
     });
-    
+
     if (!res.ok) throw new Error('Server error');
-    
+
     const payload = await res.json();
     hideTypingIndicator();
-    
+
     if (payload.ok) {
+      // cache the response for identical queries
+      try { cacheSet(cacheKey, payload); } catch (e) {}
       handleStructuredResponse(payload);
     } else {
       addBotMessage(payload.message || 'I ran into a snag. Want to try again?');
     }
-    
+
   } catch (error) {
-    // If backend is not available, use mock data
-    hideTypingIndicator();
-    handleOfflineResponse(text);
+    // If backend is not available, enqueue the query for retry and keep the typing indicator
+    // Do NOT add a noisy placeholder message; show the typing animation until the server responds.
+    const pendingId = generatePendingId();
+    enqueuePendingQuery({ id: pendingId, text, timestamp: new Date().toISOString() });
+    savePendingQueue();
+    showToast('Saved offline — will send when the server is available', 2500);
+    // Keep typing indicator visible so UI shows the bot is still processing
+    // (processPendingQueries will hide it when a reply is received)
   }
 }
 
@@ -297,6 +456,146 @@ function handleOfflineResponse(text) {
   }
   
   addBotMessage(mockFallback(text));
+}
+
+// -------------------------
+// Pending queries helpers
+// -------------------------
+
+function generatePendingId() {
+  return 'pending_' + Date.now() + '_' + Math.random().toString(36).slice(2,8);
+}
+
+function addBotPlaceholder(text, pendingId) {
+  const msg = { role: 'bot', content: text, isHtml: false, pending: true, pendingId, timestamp: new Date().toISOString() };
+  chatHistory.push(msg);
+  saveChatHistory();
+  appendMessageToChat(msg);
+}
+
+function enqueuePendingQuery(item) {
+  pendingQueries = pendingQueries || [];
+  pendingQueries.push(item);
+  localStorage.setItem('pendingQueries', JSON.stringify(pendingQueries));
+}
+
+function loadPendingQueue() {
+  try {
+    const raw = localStorage.getItem('pendingQueries');
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) { return []; }
+}
+
+function savePendingQueue() {
+  try { localStorage.setItem('pendingQueries', JSON.stringify(pendingQueries || [])); } catch (e) {}
+}
+
+function replaceBotMessageByPendingId(pendingId, newText, isHtml = false) {
+  const idx = chatHistory.findIndex(m => m.role === 'bot' && m.pendingId === pendingId);
+  if (idx === -1) return false;
+  // Update in memory
+  chatHistory[idx].content = newText;
+  chatHistory[idx].isHtml = !!isHtml;
+  chatHistory[idx].pending = false;
+  delete chatHistory[idx].pendingId;
+  saveChatHistory();
+
+  // Update DOM node if present
+  const chatArea = document.getElementById('chatArea');
+  if (chatArea) {
+    const node = chatArea.querySelector(`[data-pending-id="${pendingId}"]`);
+    if (node) {
+      // replace inner bubble
+      const bubble = node.querySelector('.message-bubble');
+      if (bubble) {
+        if (isHtml) bubble.innerHTML = newText;
+        else bubble.textContent = newText;
+      }
+      node.removeAttribute('data-pending-id');
+      return true;
+    }
+  }
+
+  // Fallback: re-render everything if DOM node not found
+  // Fallback: DOM node not found (maybe scrolled out). Append the updated
+  // message node instead of re-rendering the entire chat to avoid flicker.
+  appendMessageToChat(chatHistory[idx]);
+  return true;
+}
+
+async function processPendingQueries() {
+  // If no pending, nothing to do
+  pendingQueries = pendingQueries || loadPendingQueue();
+  if (!pendingQueries || pendingQueries.length === 0) return;
+
+  // Show typing indicator while attempting to reach the backend
+  showTypingIndicator();
+
+  // Check server health first
+  try {
+    const h = await fetch(`${API_BASE}/health`);
+    if (!h.ok) {
+      // Keep pending queries for later
+      return;
+    }
+  } catch (e) {
+    // Server unreachable — keep pending
+    return;
+  }
+
+  // Try to process each pending query sequentially
+  const remaining = [];
+  for (const item of pendingQueries) {
+    try {
+      // Try cache first for pending item
+      const cacheKey = makeCacheKey(item.text, userContext);
+      const cached = cacheGet(cacheKey);
+      if (cached) {
+        // Use cached reply instead of calling backend
+        if (cached.ok && cached.type && cached.type !== 'text') {
+          handleStructuredResponse(cached);
+        } else if (cached.ok && cached.message) {
+          addBotMessage(cached.message, !!cached.isHtml);
+        }
+        // skip network call for this pending item
+        continue;
+      }
+
+      const res = await fetch(`${API_BASE}/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: item.text, userId: getUserId(), context: { ...userContext, userName: userContext.name || 'Student' } })
+      });
+
+      if (!res.ok) { remaining.push(item); continue; }
+      const payload = await res.json();
+
+      // cache successful payloads
+      try { cacheSet(cacheKey, payload); } catch (e) {}
+
+      // Hide typing indicator once we have a response for this pending item
+      hideTypingIndicator();
+
+      // If structured (timetable/exam/pdf) then render structured
+      if (payload.ok && payload.type && payload.type !== 'text') {
+        handleStructuredResponse(payload);
+      } else if (payload.ok && payload.message) {
+        // If there was a placeholder previously it would have been replaced;
+        // otherwise just add the message now (no noisy placeholder was added earlier)
+        addBotMessage(payload.message, false);
+      } else {
+        // fallback: keep item for retry later
+        remaining.push(item);
+      }
+    } catch (err) {
+      remaining.push(item);
+    }
+  }
+
+  pendingQueries = remaining;
+  savePendingQueue();
+  // If there are still remaining pending items, leave typing indicator visible (we'll retry later)
+  if (!pendingQueries || pendingQueries.length === 0) hideTypingIndicator();
 }
 
 // ----------------------------------------------------------------------------
@@ -502,13 +801,105 @@ function updateVoiceUI(active) {
 function handleDocUpload(event) {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
-  
-  // Upload file to backend
-  uploadFileToBackend(file);
+  // Upload file to backend quietly and then ask the AI to process it.
+  (async () => {
+    const res = await uploadFileToBackend(file, { quiet: true });
+    if (res && res.ok && res.file) {
+      // silently send file to AI for processing and show bot reply when ready
+      processUploadedFile(res.file).catch(err => {
+        console.error('Processing uploaded file failed', err);
+      });
+    } else if (res && res.local) {
+      // offline: saved locally — show a small toast but do not insert chat text
+      showToast('Saved locally (offline)');
+    } else {
+      showToast('Upload failed');
+    }
+  })();
   event.target.value = '';
 }
 
-async function uploadFileToBackend(file) {
+function handlePhotoUpload(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  // For images, upload quietly and then ask the AI to process it.
+  (async () => {
+    const res = await uploadFileToBackend(file, { quiet: true });
+    if (res && res.ok && res.file) {
+      processUploadedFile(res.file).catch(err => console.error('Processing uploaded photo failed', err));
+    } else if (res && res.local) {
+      showToast('Saved locally (offline)');
+    } else {
+      showToast('Photo upload failed');
+    }
+  })();
+  event.target.value = '';
+}
+
+async function processUploadedFile(fileInfo) {
+  // fileInfo expected to include file_url or id and filename
+  try {
+    const payload = {
+      file_id: fileInfo.id || null,
+      file_url: fileInfo.file_url || fileInfo.fileUrl || null,
+      filename: fileInfo.originalName || fileInfo.original_name || fileInfo.name || ''
+    };
+
+    // show bot typing indicator while processing
+    showTypingIndicator();
+
+    const res = await fetch(`${API_BASE}/process-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    hideTypingIndicator();
+
+    if (!res.ok) {
+      // try alternative endpoint
+      const res2 = await fetch(`${API_BASE}/process`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res2.ok) throw new Error('Processing failed');
+      const json2 = await res2.json();
+      if (json2.ok) {
+        if (json2.type) return handleStructuredResponse(json2);
+        if (json2.message) return addBotMessage(json2.message, !!json2.isHtml);
+      }
+      throw new Error('Processing returned no usable response');
+    }
+
+    const json = await res.json();
+    if (json.ok) {
+      if (json.type) return handleStructuredResponse(json);
+      if (json.message) return addBotMessage(json.message, !!json.isHtml);
+    } else {
+      throw new Error(json.message || 'Processing failed');
+    }
+  } catch (error) {
+    hideTypingIndicator();
+    console.error('processUploadedFile error:', error);
+    // Do not add noisy chat messages; show a subtle toast instead
+    showToast('Could not process file (offline or server error)');
+  }
+}
+
+// Simple toast helper (non-chat)
+function showToast(message, timeout = 3000) {
+  const el = document.getElementById('appToast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.remove('hidden');
+  clearTimeout(el._toastTimer);
+  el._toastTimer = setTimeout(() => {
+    el.classList.add('hidden');
+  }, timeout);
+}
+
+async function uploadFileToBackend(file, options = {}) {
   try {
     const formData = new FormData();
     formData.append('file', file);
@@ -516,15 +907,17 @@ async function uploadFileToBackend(file) {
     formData.append('branch', userContext.branch || '');
     formData.append('userId', getUserId());
 
-    showTypingIndicator();
-    addBotMessage('Uploading file...', true);
+    if (!options.quiet) {
+      showTypingIndicator();
+      addBotMessage('Uploading file...', true);
+    }
 
     const res = await fetch(`${API_BASE}/upload`, {
       method: 'POST',
       body: formData
     });
 
-    hideTypingIndicator();
+    if (!options.quiet) hideTypingIndicator();
 
     if (!res.ok) {
       throw new Error('Upload failed');
@@ -535,12 +928,14 @@ async function uploadFileToBackend(file) {
     if (result.ok) {
       uploadedDoc = result.file;
       updateDocStatus();
-      addBotMessage(`✅ File uploaded successfully: <strong>${escapeHtml(result.file.originalName)}</strong> (${formatFileSize(result.file.size)}). You can now access it anytime!`, true);
+      if (!options.quiet) addBotMessage(`✅ File uploaded successfully: <strong>${escapeHtml(result.file.originalName || result.file.original_name || file.name)}</strong> (${formatFileSize(result.file.size || file.size)}). You can now access it anytime!`, true);
+      return result;
     } else {
-      addBotMessage('❌ Upload failed. Please try again.', true);
+      if (!options.quiet) addBotMessage('❌ Upload failed. Please try again.', true);
+      return result;
     }
   } catch (error) {
-    hideTypingIndicator();
+    if (!options.quiet) hideTypingIndicator();
     console.error('Upload error:', error);
     
     // Fallback to local storage
@@ -548,7 +943,92 @@ async function uploadFileToBackend(file) {
     expandSheetTools();
     updateDocStatus();
     const safeName = escapeHtml(file.name);
-    addBotMessage(`Document <strong>${safeName}</strong> saved locally. (Backend not available)`, true);
+    if (!options.quiet) addBotMessage(`Document <strong>${safeName}</strong> saved locally. (Backend not available)`, true);
+    return { ok: false, local: true, file };
+  }
+}
+
+function getApiRoot() {
+  return API_BASE.replace(/\/api\/?$/, '');
+}
+
+// Voice audio will not be inserted into the chat. We transcribe and send text only.
+
+async function transcribeVoice({ audioUrl, filename }) {
+  // Returns transcript string or null
+  try {
+    showTypingIndicator();
+    const transcribeUrl = `${API_BASE}/transcribe`;
+    let payload = null;
+
+    // Try URL-based transcription first
+    try {
+      const res = await fetch(transcribeUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: audioUrl, filename })
+      });
+      if (res.ok) payload = await res.json();
+    } catch (err) {
+      payload = null;
+    }
+
+    // Fallback to sending file multipart
+    if (!payload || !payload.ok) {
+      try {
+        const audioResp = await fetch(audioUrl);
+        const audioBlob = await audioResp.blob();
+        const fd = new FormData();
+        fd.append('file', audioBlob, filename);
+        const res2 = await fetch(transcribeUrl, { method: 'POST', body: fd });
+        if (res2.ok) payload = await res2.json();
+      } catch (err) {
+        payload = null;
+      }
+    }
+
+    hideTypingIndicator();
+
+    if (payload && payload.ok && payload.transcript) {
+      return payload.transcript;
+    }
+    return null;
+  } catch (error) {
+    hideTypingIndicator();
+    console.error('Transcription error:', error);
+    return null;
+  }
+}
+
+async function sendTranscribedText(text) {
+  if (!text || !text.trim()) return;
+  addUserMessage(text);
+  showTypingIndicator();
+
+  try {
+    const res = await fetch(`${API_BASE}/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ 
+        text: text,
+        userId: getUserId(),
+        context: { ...userContext, userName: userContext.name || 'Student' }
+      })
+    });
+
+    hideTypingIndicator();
+
+    if (!res.ok) throw new Error('Server error');
+    const payload = await res.json();
+    if (payload.ok) {
+      handleStructuredResponse(payload);
+    } else {
+      addBotMessage(payload.message || 'I ran into a snag. Want to try again?');
+    }
+  } catch (err) {
+    hideTypingIndicator();
+    console.error('Error sending transcribed text:', err);
+    addBotMessage('Sorry, I could not process the voice note right now.', true);
   }
 }
 
@@ -581,7 +1061,7 @@ async function showUploadedFiles() {
 
 function displayUploadedFiles(files) {
   const filesHtml = files.map(file => {
-    const fileUrl = `http://localhost:4000${file.file_url}`;
+    const fileUrl = `${API_ROOT}${file.file_url}`;
     const uploadDate = new Date(file.uploaded_at).toLocaleDateString();
     const fileIcon = getFileIcon(file.original_name);
     
@@ -1190,4 +1670,345 @@ function clearChatHistory() {
 
     closeHistoryDrawer();
   }
+}
+
+// ============================================================================
+// New UI Functions for Updated Layout
+// ============================================================================
+
+// Toggle menu dropdown
+function toggleMenu() {
+  const menu = document.getElementById('menuDropdown');
+  if (menu) {
+    menu.classList.toggle('hidden');
+  }
+}
+
+// Close menu when clicking outside
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('menuDropdown');
+  const menuBtn = document.querySelector('.menu-btn');
+  if (menu && !menu.contains(e.target) && !menuBtn?.contains(e.target)) {
+    menu.classList.add('hidden');
+  }
+});
+
+// Navigate to intro page
+function navigateToIntro() {
+  window.location.href = 'intro.html';
+}
+
+// Toggle attachment menu
+function toggleAttachMenu() {
+  const attachMenu = document.getElementById('attachMenu');
+  if (attachMenu) {
+    attachMenu.classList.toggle('hidden');
+  }
+}
+
+// Close attach menu when clicking outside
+document.addEventListener('click', (e) => {
+  const attachMenu = document.getElementById('attachMenu');
+  const attachBtn = document.querySelector('.attach-btn');
+  if (attachMenu && !attachMenu.contains(e.target) && !attachBtn?.contains(e.target)) {
+    attachMenu.classList.add('hidden');
+  }
+});
+
+function autoResizeMessageInput(target) {
+  const input = target || document.getElementById('messageInput');
+  if (!input) return;
+  const minHeight = 36;
+  const maxHeight = 160;
+  input.style.height = 'auto';
+  const newHeight = Math.min(input.scrollHeight, maxHeight);
+  const finalHeight = Math.max(minHeight, newHeight);
+  input.style.height = `${finalHeight}px`;
+  input.style.overflowY = input.scrollHeight > maxHeight ? 'auto' : 'hidden';
+}
+
+// Handle input change to toggle voice/send button
+function handleInputChange() {
+  const input = document.getElementById('messageInput');
+  const voiceOrSend = document.getElementById('voiceOrSend');
+  const micIcon = voiceOrSend?.querySelector('.mic-icon');
+  const sendIcon = voiceOrSend?.querySelector('.send-icon');
+  
+  if (!input || !voiceOrSend || !micIcon || !sendIcon) return;
+
+  autoResizeMessageInput(input);
+  
+  const hasText = input.value.trim().length > 0;
+  
+  if (hasText) {
+    // Show send button
+    micIcon.classList.add('hidden');
+    sendIcon.classList.remove('hidden');
+    voiceOrSend.title = 'Send message';
+    
+    // Remove voice recording events
+    voiceOrSend.onmousedown = null;
+    voiceOrSend.onmouseup = null;
+    voiceOrSend.ontouchstart = null;
+    voiceOrSend.ontouchend = null;
+    
+    // Add click to send
+    voiceOrSend.onclick = () => {
+      sendMessage();
+      handleInputChange(); // Reset after sending
+    };
+  } else {
+    // Show mic button
+    micIcon.classList.remove('hidden');
+    sendIcon.classList.add('hidden');
+    voiceOrSend.title = 'Hold to record';
+    
+    // Remove click event
+    voiceOrSend.onclick = null;
+    
+    // Add voice recording events
+    voiceOrSend.onmousedown = (e) => startVoiceRecord(e);
+    voiceOrSend.onmouseup = (e) => stopVoiceRecord(e);
+    voiceOrSend.ontouchstart = (e) => startVoiceRecord(e);
+    voiceOrSend.ontouchend = (e) => stopVoiceRecord(e);
+  }
+}
+
+// Initialize voice/send button on page load
+function initVoiceSendToggle() {
+  const input = document.getElementById('messageInput');
+  const voiceOrSend = document.getElementById('voiceOrSend');
+  
+  if (input && voiceOrSend) {
+    // Set initial state (mic visible)
+    handleInputChange();
+    
+    // Listen for input events
+    input.addEventListener('input', handleInputChange);
+    input.addEventListener('paste', () => setTimeout(handleInputChange, 0));
+    input.addEventListener('cut', () => setTimeout(handleInputChange, 0));
+  }
+}
+
+// Voice recording variables
+let isRecording = false;
+let recordingStartTime = null;
+let recordingTimer = null;
+let mediaRecorder = null;
+let audioChunks = [];
+let recordingCanceled = false;
+
+// Start voice recording (WhatsApp-like hold to record)
+async function startVoiceRecord(e) {
+  if (e) e.preventDefault();
+  
+  const input = document.getElementById('messageInput');
+  if (input && input.value.trim().length > 0) {
+    return; // Don't record if there's text
+  }
+  
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+    
+    mediaRecorder.ondataavailable = (event) => {
+      audioChunks.push(event.data);
+    };
+    
+    mediaRecorder.onstop = async () => {
+      const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+      console.log('Audio recorded:', audioBlob);
+
+      // If canceled, do not send or show messages
+      if (recordingCanceled) {
+        recordingCanceled = false;
+        return;
+      }
+
+      // Helper: measure duration from blob
+      const getAudioDuration = (blob) => new Promise((resolve) => {
+        try {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio();
+          audio.src = url;
+          audio.addEventListener('loadedmetadata', () => {
+            const d = audio.duration || 0;
+            URL.revokeObjectURL(url);
+            resolve(d);
+          });
+          audio.addEventListener('error', () => {
+            URL.revokeObjectURL(url);
+            resolve(0);
+          });
+        } catch (e) {
+          resolve(0);
+        }
+      });
+
+      try {
+        const duration = await getAudioDuration(audioBlob);
+        const size = audioBlob.size || 0;
+        // Consider silent if duration very short or size very small
+        if (duration < 0.5 || size < 2000) {
+          // silent or accidental recording — do nothing and clean up
+          console.log('Recording ignored: silent or too short', { duration, size });
+          // cleanup UI
+          const recordingBox = document.getElementById('voiceRecordingBox');
+          const voiceBtn = document.getElementById('voiceOrSend');
+          if (recordingBox) recordingBox.classList.add('hidden');
+          if (voiceBtn) voiceBtn.classList.remove('recording');
+          if (recordingTimer) { clearInterval(recordingTimer); recordingTimer = null; }
+          isRecording = false;
+          return;
+        }
+
+        // Convert to File and reuse upload flow
+        const audioFile = new File([audioBlob], `voice_${Date.now()}.webm`, { type: audioBlob.type });
+        const result = await uploadFileToBackend(audioFile, { quiet: true });
+
+        let audioUrl = '';
+        let local = false;
+        if (result && result.ok && result.file && result.file.file_url) {
+          const root = getApiRoot();
+          audioUrl = (result.file.file_url.startsWith('http') ? result.file.file_url : (root + result.file.file_url));
+        } else {
+          // fallback to blob URL
+          audioUrl = URL.createObjectURL(audioBlob);
+          local = true;
+        }
+
+        // Start transcription and auto-send the transcribed text (no audio bubble in chat)
+        const recordingBox = document.getElementById('voiceRecordingBox');
+        if (recordingBox) {
+          const label = recordingBox.querySelector('.recording-label');
+          if (label) label.textContent = 'Transcribing…';
+        }
+
+        const transcript = await transcribeVoice({ audioUrl, filename: audioFile.name });
+        // restore recording UI label
+        if (recordingBox) {
+          const label = recordingBox.querySelector('.recording-label');
+          if (label) label.textContent = 'Voice Note';
+        }
+
+        if (transcript && transcript.trim()) {
+          // send the transcribed text as user's message and get bot reply
+          await sendTranscribedText(transcript);
+        } else {
+          // no transcript available — silently ignore or notify user briefly
+          console.log('No transcript produced for voice note.');
+        }
+      } catch (err) {
+        console.error('Voice upload failed, saving locally.', err);
+        const audioUrl = URL.createObjectURL(audioBlob);
+        const recordingBox = document.getElementById('voiceRecordingBox');
+        if (recordingBox) {
+          const label = recordingBox.querySelector('.recording-label');
+          if (label) label.textContent = 'Transcribing…';
+        }
+        const transcript = await transcribeVoice({ audioUrl, filename: `voice_${Date.now()}.webm` });
+        if (recordingBox) {
+          const label = recordingBox.querySelector('.recording-label');
+          if (label) label.textContent = 'Voice Note';
+        }
+        if (transcript && transcript.trim()) {
+          await sendTranscribedText(transcript);
+        }
+        try { URL.revokeObjectURL(audioUrl); } catch (e) {}
+      }
+
+      // final cleanup (ensure UI hidden and timers cleared)
+      try {
+        const recordingBoxFinal = document.getElementById('voiceRecordingBox');
+        const voiceBtnFinal = document.getElementById('voiceOrSend');
+        if (recordingBoxFinal) recordingBoxFinal.classList.add('hidden');
+        if (voiceBtnFinal) voiceBtnFinal.classList.remove('recording');
+      } catch (e) {}
+      if (recordingTimer) { clearInterval(recordingTimer); recordingTimer = null; }
+      isRecording = false;
+    };
+    
+    mediaRecorder.start();
+    isRecording = true;
+    recordingStartTime = Date.now();
+    
+    // Show recording UI
+    const recordingBox = document.getElementById('voiceRecordingBox');
+    const voiceBtn = document.getElementById('voiceOrSend');
+    
+    if (recordingBox) {
+      recordingBox.classList.remove('hidden');
+    }
+    
+    if (voiceBtn) {
+      voiceBtn.classList.add('recording');
+    }
+    
+    // Start timer
+    recordingTimer = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+      const minutes = Math.floor(elapsed / 60);
+      const seconds = elapsed % 60;
+      const timeEl = document.getElementById('recordingTime');
+      if (timeEl) {
+        timeEl.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+      }
+    }, 1000);
+    
+  } catch (error) {
+    console.error('Error accessing microphone:', error);
+    alert('Could not access microphone. Please check permissions.');
+  }
+}
+
+// Stop voice recording
+function stopVoiceRecord(e) {
+  if (e) e.preventDefault();
+  
+  if (!isRecording) return;
+  
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+    mediaRecorder.stream.getTracks().forEach(track => track.stop());
+  }
+  
+  // leave UI visible while transcription runs in onstop
+}
+
+// Cancel current recording (discard)
+function cancelRecording() {
+  if (!isRecording) {
+    // hide UI if still visible
+    const recordingBox = document.getElementById('voiceRecordingBox');
+    if (recordingBox) recordingBox.classList.add('hidden');
+    return;
+  }
+
+  recordingCanceled = true;
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+    try { mediaRecorder.stream.getTracks().forEach(track => track.stop()); } catch (err) {}
+  }
+
+  isRecording = false;
+  const recordingBox = document.getElementById('voiceRecordingBox');
+  const voiceBtn = document.getElementById('voiceOrSend');
+  if (recordingBox) recordingBox.classList.add('hidden');
+  if (voiceBtn) voiceBtn.classList.remove('recording');
+
+  if (recordingTimer) { clearInterval(recordingTimer); recordingTimer = null; }
+  // Do not add chat messages for cancel; keep UI clean.
+}
+
+// Explicitly send the current recording (stop and upload)
+function sendRecording() {
+  if (!isRecording) return;
+  // ensure not flagged as canceled
+  recordingCanceled = false;
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+    try { mediaRecorder.stream.getTracks().forEach(track => track.stop()); } catch (err) {}
+  }
+  // Leave UI visible until onstop completes transcription and cleanup
 }

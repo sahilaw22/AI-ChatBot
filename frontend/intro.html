@@ -1,10 +1,220 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GCET Assistant — Welcome</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="phone-container">
+    <main class="chat-area intro-chat-area" role="main">
+      <section class="intro-hero-card" id="introHero">
+        <div class="intro-hero-header">
+          <span class="intro-hero-badge">Welcome</span>
+          <span class="intro-hero-status"><span class="intro-hero-status-dot"></span>Ready to assist</span>
+        </div>
+
+        <h2 class="intro-hero-tagline">Your college companion</h2>
+
+        <div class="intro-hero-body">
+          <div class="intro-hero-icon" aria-hidden="true">
+            <!-- simple friendly robot svg -->
+            <svg width="64" height="64" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="30" y="35" width="40" height="45" rx="10" stroke="currentColor" stroke-width="3"/>
+              <rect x="36" y="42" width="28" height="18" rx="4" fill="currentColor" opacity="0.14"/>
+              <circle cx="44" cy="51" r="3" fill="currentColor"/>
+              <circle cx="56" cy="51" r="3" fill="currentColor"/>
+            </svg>
+          </div>
+
+          <div class="intro-hero-copy">
+            <p class="intro-hero-desc">Ask about timetables, exams, or upload notes and PDFs — get quick, clear answers made for GCET students.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="intro-features" id="features">
+        <br>
+        <br>
+        <br>
+        <br>
+        <h3 class="intro-features-title">How I can help</h3>
+
+        <div class="intro-feature-item">
+          <div class="intro-feature-icon">📅</div>
+          <div class="intro-feature-content">
+            <h4>Personalized Timetables</h4>
+            <p>Get schedules for your branch & semester with faculty and room details.</p>
+          </div>
+        </div>
+
+        <div class="intro-feature-item">
+          <div class="intro-feature-icon">⏰</div>
+          <div class="intro-feature-content">
+            <h4>Exam Planner & Alerts</h4>
+            <p>Clear exam dates and reminders so you never miss an important test.</p>
+          </div>
+        </div>
+
+        <div class="intro-feature-item">
+          <div class="intro-feature-icon">📚</div>
+          <div class="intro-feature-content">
+            <h4>Instant Summaries</h4>
+            <p>Upload PDFs or notes and receive concise, searchable summaries.</p>
+          </div>
+        </div>
+
+        <div class="intro-feature-item">
+          <div class="intro-feature-icon">🎤</div>
+          <div class="intro-feature-content">
+            <h4>Voice Queries</h4>
+            <p>Ask by voice — I transcribe and reply with clear, well-written answers.</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <div class="intro-cta-footer">
+      <a class="intro-main-button" href="./index.html">Enter Assistant</a>
+    </div>
+  </div>
+
+  <!-- Profile modal -->
+  <div class="context-modal hidden" id="profileModal" aria-hidden="true">
+    <div class="modal-content">
+      <div class="modal-intro">
+        <div class="modal-icon">🎓</div>
+        <div>
+          <h2>Set up your profile</h2>
+          <p>Choose branch and semester so replies are personalized.</p>
+        </div>
+      </div>
+      <div class="modal-form">
+        <div class="form-group">
+          <label for="branchSelect">Branch</label>
+          <select id="branchSelect">
+            <option value="CSE">Computer Science (CSE)</option>
+            <option value="ECE">Electronics & Communication (ECE)</option>
+            <option value="ME">Mechanical Engineering (ME)</option>
+            <option value="CE">Civil Engineering (CE)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="semesterSelect">Semester</label>
+          <select id="semesterSelect">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;margin-top:12px;">
+        <button class="submit-btn" id="saveProfile">Save</button>
+        <button class="btn-small" id="closeProfile">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      // Dark mode
+      const savedTheme = localStorage.getItem('gcet_theme');
+      if (savedTheme === 'dark') document.body.classList.add('dark-mode');
+
+      // Profile modal handling
+      const modal = document.getElementById('profileModal');
+      const openBtn = document.getElementById('openProfile');
+      const closeBtn = document.getElementById('closeProfile');
+      const saveBtn = document.getElementById('saveProfile');
+      const branch = document.getElementById('branchSelect');
+      const sem = document.getElementById('semesterSelect');
+
+      function showModal() { modal.classList.remove('hidden'); modal.setAttribute('aria-hidden','false'); }
+      function hideModal() { modal.classList.add('hidden'); modal.setAttribute('aria-hidden','true'); }
+
+      if (openBtn) openBtn.addEventListener('click', showModal);
+      if (closeBtn) closeBtn.addEventListener('click', hideModal);
+      if (saveBtn) saveBtn.addEventListener('click', () => {
+        const ctx = { branch: branch.value, semester: parseInt(sem.value,10) };
+        localStorage.setItem('userContext', JSON.stringify(ctx));
+        hideModal();
+      });
+
+      // Prevent features from hiding under the fixed hero: set top padding
+      function reserveHeroSpace(){
+        const hero = document.getElementById('introHero');
+        const features = document.getElementById('features');
+        if (!hero || !features) return;
+        const rect = hero.getBoundingClientRect();
+        // when hero is fixed, reserve its height + small gap
+        const gap = 12;
+        const height = rect.height + gap;
+        features.style.paddingTop = height + 'px';
+      }
+      window.addEventListener('load', reserveHeroSpace);
+      window.addEventListener('resize', reserveHeroSpace);
+      setTimeout(reserveHeroSpace, 200);
+    })();
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>GCET Assistant — Welcome</title>
   <link rel="stylesheet" href="./style.css">
+  <style>
+    /* Inline intro-specific CSS: kept small and focused so intro.html looks correct
+       even if external stylesheet changes. Matches the intro section in style.css. */
+    .intro-chat-area { display: flex; align-items: center; justify-content: center; padding: 48px 20px 28px; max-height: calc(100vh - 100px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .intro-hero-card { width: 100%; max-width: 980px; background: linear-gradient(180deg, #ffffff 0%, #faf7ff 100%); border-radius: 20px; padding: 24px 22px; box-shadow: 0 16px 40px rgba(124,58,237,0.12); border: 1px solid rgba(229,224,255,1); margin: 12px 12px 12px; position: fixed; top: calc(0px + env(safe-area-inset-top, 0px)); z-index: 40; }
+    .intro-hero-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .intro-hero-badge { background: linear-gradient(90deg, #7c3aed, #a78bfa); color: #fff; padding: 8px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+    .intro-hero-status { color: #645b82; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .intro-hero-status-dot { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,0.16); display: inline-block; }
+    .intro-hero-tagline { font-size: 20px; font-weight: 800; color: #2f1f4f; margin-top: 6px; }
+    .intro-hero-body { display: flex; align-items: center; gap: 18px; padding-top: 10px; }
+    .intro-hero-icon { width: 92px; height: 92px; display: flex; align-items: center; justify-content: center; background: linear-gradient(180deg, rgba(197,183,255,0.35), transparent); border-radius: 12px; color: #7c3aed; flex-shrink: 0; }
+    .intro-hero-copy .intro-hero-desc { color: #645b82; font-size: 15px; line-height: 1.5; max-width: 720px; }
+    .intro-features { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
+    .intro-features-title { font-size: 18px; font-weight: 700; color: #2f1f4f; margin-bottom: 6px; }
+    .intro-feature-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 12px; }
+    .intro-feature-icon { font-size: 20px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #faf7ff; color: #7c3aed; }
+    .intro-feature-content h4 { margin: 0; font-size: 15px; font-weight: 700; color: #2f1f4f; }
+    .intro-feature-content p { margin: 6px 0 0 0; color: #645b82; font-size: 14px; line-height: 1.45; }
+    .intro-cta-footer { position: sticky; bottom: 0; display: flex; justify-content: center; padding: 14px 20px; background: transparent; }
+    .intro-main-button { display: inline-block; padding: 12px 20px; background: #7c3aed; color: #fff; border-radius: 12px; text-decoration: none; font-weight: 700; box-shadow: 0 6px 18px rgba(124,58,237,0.1); transition: all 0.18s ease; }
+    .intro-main-button:hover { background: #6530c8; transform: translateY(-2px); }
+    @media (max-width:640px) { .intro-hero-body { flex-direction: column; align-items: center; text-align: center; } .intro-hero-icon { width: 80px; height: 80px; } .intro-hero-tagline { font-size: 18px; } .intro-hero-copy .intro-hero-desc { max-width: 100%; } }
+    @media (max-width:420px) {
+      .intro-chat-area { padding: 28px 12px 12px; max-height: calc(100vh - 110px); }
+      .intro-hero-card { padding: 16px; border-radius: 14px; position: sticky; top: calc(10px + env(safe-area-inset-top, 0px)); }
+      .intro-hero-icon { width: 72px; height: 72px; }
+      .intro-hero-tagline { font-size: 17px; }
+      .intro-cta-footer { position: fixed; bottom: 12px; left: 12px; right: 12px; padding: 10px 12px; }
+    }
+    /* Dark mode fallback for inline styles (reads body.dark-mode class set by page JS) */
+    body.dark-mode .intro-hero-card { background: linear-gradient(180deg, #151026 0%, #120b1f 100%); border-color: #3f2f5f; }
+    body.dark-mode .intro-hero-icon { background: rgba(167,139,250,0.04); color: #a78bfa; }
+    body.dark-mode .intro-hero-desc, body.dark-mode .intro-feature-content p { color: #cbd5e1; }
+    /* Ensure important headings are highly legible in dark mode */
+    body.dark-mode .intro-features-title { color: #ffffff; }
+    body.dark-mode .intro-hero-tagline { color: #ffffff; }
+    /* Make feature titles and small status text visible in dark mode */
+    body.dark-mode .intro-feature-content h4 { color: #ffffff; }
+    body.dark-mode .intro-hero-status { color: #ffffff; }
+    body.dark-mode .intro-feature-icon { background: rgba(255,255,255,0.02); color: #a78bfa; }
+    body.dark-mode .intro-main-button { background: #7c3aed; }
+  </style>
 </head>
 <body>
   <!-- Intro screen uses the same phone frame as the chat app -->
@@ -75,37 +285,37 @@
 
       <!-- Feature callouts -->
       <div class="intro-features">
-        <h3 class="intro-features-title" >What I can do for you</h3>
-        
+        <h3 class="intro-features-title">How I can help</h3>
+
         <div class="intro-feature-item">
           <div class="intro-feature-icon">📅</div>
           <div class="intro-feature-content">
-            <h4>Smart Timetable</h4>
-            <p>Get your daily class schedule with subject names, faculty details, and room numbers - all personalized for your branch and semester.</p>
+            <h4>Personalized Timetables</h4>
+            <p>View your branch & semester schedule with subjects, faculty and room details tailored to you.</p>
           </div>
         </div>
 
         <div class="intro-feature-item">
-          <div class="intro-feature-icon">📝</div>
+          <div class="intro-feature-icon">⏰</div>
           <div class="intro-feature-content">
-            <h4>Exam Reminders</h4>
-            <p>Stay updated with upcoming exam dates, subjects, and venues. Never miss an important exam again.</p>
+            <h4>Exam Planner & Alerts</h4>
+            <p>Get clear exam schedules, reminders and locations so you never miss an important date.</p>
           </div>
         </div>
 
         <div class="intro-feature-item">
           <div class="intro-feature-icon">📚</div>
           <div class="intro-feature-content">
-            <h4>Study Materials</h4>
-            <p>Upload PDFs and get instant summaries. Share notes and question papers with your classmates easily.</p>
+            <h4>Instant Summaries</h4>
+            <p>Upload PDFs or notes and receive concise, searchable summaries and key takeaways.</p>
           </div>
         </div>
 
         <div class="intro-feature-item">
           <div class="intro-feature-icon">🎤</div>
           <div class="intro-feature-content">
-            <h4>Voice Support</h4>
-            <p>Ask questions hands-free using voice input. Perfect when you're on the move.</p>
+            <h4>Voice Queries</h4>
+            <p>Ask questions by voice — I transcribe and respond with useful, well-written answers.</p>
           </div>
         </div>
       </div>

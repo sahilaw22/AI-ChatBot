@@ -1,0 +1,6 @@
+Analog Circuits - Sem 2 (ECE)
+
+1. Diodes and applications
+2. BJT and amplifier basics
+3. Operational amplifiers: theory and circuits
+4. Filters and frequency response

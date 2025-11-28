@@ -1,0 +1,7 @@
+Web Technology - Unit 1
+
+1. Introduction to the web: HTTP, URLs, clients and servers.
+2. HTML basics: elements, attributes, semantic tags, forms.
+3. CSS fundamentals: selectors, box model, layout (flexbox, grid).
+4. JavaScript basics: variables, functions, DOM manipulation, events.
+5. Project: Build a simple multi-page site with navigation and forms.

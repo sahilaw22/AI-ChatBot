@@ -2,7 +2,7 @@
 
 **Your intelligent college companion powered by Google Gemini AI**
 
-A modern, mobile-first chatbot interface designed specifically for GCET Jammu (Chak Bhalwal, Jammu & Kashmir) students. This application provides AI-powered assistance for college information, admissions, placements, hostel facilities, and more.
+A modern, **mobile-first responsive** chatbot interface designed specifically for GCET Jammu (Chak Bhalwal, Jammu & Kashmir) students. This application provides AI-powered assistance for college information, admissions, placements, hostel facilities, and more.
 
 ---
 
@@ -11,10 +11,11 @@ A modern, mobile-first chatbot interface designed specifically for GCET Jammu (C
 ### Core Functionality
 - 💬 **AI-Powered Chat** - Intelligent responses using Google Gemini 2.5 Flash
 - 🎤 **Voice Input** - Hands-free operation with speech recognition
-- � **File Management** - Upload, view, download, and delete study materials
+- 📁 **File Management** - Upload, view, download, and delete study materials
 - 👤 **Personalized Experience** - Name-based greetings and profile management
 - 🌓 **Dark/Light Mode** - Eye-friendly theme toggle
-- 📱 **Responsive Design** - Works seamlessly on all devices
+- 📱 **Mobile-First Responsive** - Optimized for smartphones, tablets, and desktops
+- 🎨 **Unified Visual System** - Lavender→blue gradients, deep-violet headings, and high-contrast inactive states for every UI element
 
 ### Smart Features
 - **Profile System** - Save name, branch (CSE/ECE/ME/CE/EE), semester, and batch
@@ -23,6 +24,29 @@ A modern, mobile-first chatbot interface designed specifically for GCET Jammu (C
 - **Quick Actions** - About GCET, Placements, Hostel, Coding Tips
 - **Context Awareness** - AI remembers your profile and conversation history
 - **Offline Fallback** - Graceful error handling when backend is unavailable
+- **Touch-Optimized** - All interactive elements ≥44x44px for easy tapping
+
+---
+
+## 📱 Responsive Design
+
+This chatbot uses a **mobile-first approach** and works seamlessly across all devices:
+
+### Supported Devices
+- 📱 **Mobile Phones** - iPhone, Android (320px - 640px)
+- 📲 **Tablets** - iPad, Android tablets (641px - 1024px)
+- 💻 **Laptops** - Standard screens (1025px - 1440px)
+- 🖥️ **Desktops** - Large monitors (1441px+)
+
+### Key Responsive Features
+- ✅ **Fluid Typography** - Text scales automatically using `clamp()`
+- ✅ **Touch-Friendly** - Minimum 44x44px buttons for easy tapping
+- ✅ **Adaptive Layouts** - Container adjusts from full-screen to centered card
+- ✅ **Smart Breakpoints** - 10+ media queries for optimal viewing
+- ✅ **Accessibility** - Reduced motion support, high DPI optimization
+- ✅ **Consistent Palette** - Primary gradient `#8A6FE8 → #6F9CFB`, brand violet `#5A2E9C`, inactive grey `#4A4A4A`
+
+📖 **Full Details**: See [`RESPONSIVE_DESIGN.md`](../RESPONSIVE_DESIGN.md) for complete documentation
 
 ---
 
@@ -41,6 +65,10 @@ A modern, mobile-first chatbot interface designed specifically for GCET Jammu (C
    
    # Option 2: Open directly in browser
    Double-click index.html
+   
+   # Option 3: Local server (for mobile testing)
+   python -m http.server 8000
+   # Then open http://localhost:8000/index.html
    ```
 
 2. **Set up your profile:**

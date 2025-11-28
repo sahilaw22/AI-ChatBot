@@ -1,0 +1,14 @@
+# GCET Jammu Sample Document
+
+This is a sample PDF document for testing the upload functionality.
+
+## Course Information
+- Computer Science Engineering
+- Electronics & Communication Engineering
+- Mechanical Engineering
+- Civil Engineering
+- Electrical Engineering
+
+## Academic Details
+Semester: 5
+Batch: 2023

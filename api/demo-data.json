@@ -1,0 +1,26 @@
+{
+  "quickMessages": [
+    "Tell me about GCET Jammu",
+    "What are the placement opportunities?",
+    "Tell me about hostel facilities",
+    "Show timetable for my branch and semester",
+    "Show available course notes and materials",
+    "How do I contact the administration?",
+    "How can I improve my coding skills?",
+    "Placements"
+  ],
+  "chatHistory": [
+    { "role": "user", "content": "Tell me about GCET Jammu" },
+    { "role": "bot", "content": "Got it! I noted \"Tell me about GCET Jammu\". Once the backend is connected I'll fetch the exact answer." },
+    { "role": "user", "content": "What are the placement opportunities?" },
+    { "role": "bot", "content": "Got it! I noted \"What are the placement opportunities?\". Once the backend is connected I'll fetch the exact answer." },
+    { "role": "user", "content": "Tell me about hostel facilities" },
+    { "role": "bot", "content": "Got it! I noted \"Tell me about hostel facilities\". Once the backend is connected I'll fetch the exact answer." },
+    { "role": "user", "content": "Show timetable for my branch and semester" },
+    { "role": "bot", "content": "Demo timetable: CSE Sem 3 — Mon 09:00 Web Technology; Tue 10:00 Data Structures." },
+    { "role": "user", "content": "Show available course notes and materials" },
+    { "role": "bot", "content": "Found demo materials: Web Technology Notes, DSA Question Paper (demo links)." },
+    { "role": "user", "content": "hi" },
+    { "role": "bot", "content": "Got it! I noted \"hi\". Once the backend is connected I'll fetch the exact answer." }
+  ]
+}

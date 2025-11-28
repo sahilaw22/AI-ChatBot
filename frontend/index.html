@@ -12,15 +12,57 @@
     <!-- Collapsible command drawer (chips, profile & history controls, and tool actions) -->
   <div class="phone-container">
     <div class="header">
-      <div class="avatar">🎓</div>
-      <div class="header-text">
-        <h1>GCET Jammu Assistant</h1>
-        <p>Your college companion</p>
+      <div class="header-left">
+        <button type="button" class="back-btn" onclick="navigateToIntro()" title="Back to intro">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 12H5M12 19l-7-7 7-7"/>
+          </svg>
+        </button>
+        <div class="brand">
+          <img src="./logo.png" alt="GCET logo" class="brand-logo" onerror="this.style.display='none'" />
+          <div class="header-text">
+            <h1>GCET Jammu AI</h1>
+            <p>College Assistant</p>
+          </div>
+        </div>
       </div>
-      <button id="modeToggle" class="mode-toggle" type="button" title="Toggle theme" aria-label="Toggle theme">
-        <span class="mode-icon" aria-hidden="true"></span>
+      <div class="header-center"></div>
+      <div class="header-right">
+        <button type="button" class="history-btn" onclick="toggleHistoryDrawer()" title="Chat history">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 16 14" />
+          </svg>
+        </button>
+        <button type="button" class="menu-btn" onclick="toggleMenu()" title="Menu">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    
+    <!-- Menu Dropdown -->
+    <div class="menu-dropdown hidden" id="menuDropdown">
+      <button type="button" class="menu-item" onclick="openContextModal(); toggleMenu();">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+        <span>Update Profile</span>
+      </button>
+      <button type="button" class="menu-item" onclick="document.getElementById('modeToggle').click(); toggleMenu();">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+        <span>Toggle Theme</span>
       </button>
     </div>
+    <button id="modeToggle" class="mode-toggle hidden" type="button" title="Toggle theme" aria-label="Toggle theme">
+      <span class="mode-icon" aria-hidden="true"></span>
+    </button>
 
     <div class="chat-area" id="chatArea">
       <div class="message bot">
@@ -34,79 +76,117 @@
     <div class="bottom-sheet collapsed" id="bottomSheet">
       <!-- Message input + voice recording controls -->
       <div class="drag-handle"></div>
-      <div class="sheet-header">
-        <button type="button" class="history-btn" onclick="toggleHistoryDrawer()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <polyline points="12 7 12 12 16 14" />
-          </svg>
-          Chat History
-        </button>
-        <button type="button" class="profile-btn" onclick="openContextModal()">Update profile</button>
-      </div>
 
       <div class="chip-row">
-        <button type="button" class="chip" onclick="sendQuickMessage('Tell me about GCET Jammu')">🏛️ About GCET</button>
-        <button type="button" class="chip" onclick="sendQuickMessage('What are the placement opportunities?')">� Placements</button>
-        <button type="button" class="chip" onclick="sendQuickMessage('Tell me about hostel facilities')">🏠 Hostel</button>
-      <!-- Upload + summarise tools -->
-        <button type="button" class="chip" onclick="sendQuickMessage('How can I improve my coding skills?')">� Coding Tips</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('Tell me about GCET Jammu')">About my College</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('What are the placement opportunities?')">Placements</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('Tell me about hostel facilities')">Hostel</button>
+        <!-- Quick college-specific shortcuts -->
+        <button type="button" class="chip" onclick="sendQuickMessage('Show timetable for my branch and semester')">Timetable</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('Show upcoming exams and dates')">Exams</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('Show available course notes and materials')">Course Notes</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('List FAQs about the college')">FAQs</button>
+        <button type="button" class="chip" onclick="sendQuickMessage('How do I contact the administration?')">Contact</button>
+        <!-- Upload + summarise tools -->
+        <button type="button" class="chip" onclick="sendQuickMessage('How can I improve my coding skills?')">Coding Tips</button>
       </div>
 
       <div class="input-row">
-        <button type="button" id="micBtn" class="circle-btn voice-btn" title="Voice input" onclick="toggleVoice()">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 15a3 3 0 0 0 3-3V7a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3z"/>
-            <path d="M19 11v1a7 7 0 0 1-14 0v-1"/>
-            <line x1="12" y1="18" x2="12" y2="22"/>
-            <line x1="9" y1="22" x2="15" y2="22"/>
+        <button type="button" class="attach-btn" onclick="toggleAttachMenu()" title="Attach files">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 3h7l5 5v13H7z"/>
+            <path d="M14 3v5h5"/>
+            <line x1="10" y1="12" x2="10" y2="17"/>
+            <line x1="8" y1="14.5" x2="12" y2="14.5"/>
           </svg>
         </button>
-        <div class="input-wrapper">
-          <input type="text" id="messageInput" placeholder="Ask me anything..." onkeypress="handleKeyPress(event)" />
-    <!-- Voice recognition status indicator -->
-          <button type="button" class="circle-btn send-btn" onclick="sendMessage()" title="Send message">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+        <div class="input-container">
+          <textarea id="messageInput" rows="1" placeholder="Type a message..." onkeypress="handleKeyPress(event)"></textarea>
+          <button type="button" id="voiceOrSend" class="voice-send-btn-integrated" title="Hold to record">
+            <svg class="mic-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+              <line x1="8" y1="22" x2="16" y2="22" />
+            </svg>
+            <svg class="send-icon hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
           </button>
         </div>
       </div>
+      
+      <!-- Attachment Menu -->
+      <div class="attach-menu hidden" id="attachMenu">
+        <button type="button" class="attach-item" onclick="document.getElementById('docUpload').click(); toggleAttachMenu();">
+          <div class="attach-icon" style="background: #7c3aed;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
+              <polyline points="13 2 13 9 20 9"/>
+            </svg>
+          </div>
+          <span>Upload File</span>
+          <input type="file" id="docUpload" accept=".pdf,.doc,.docx,.txt,.ppt,.pptx,.zip" onchange="handleDocUpload(event)" hidden />
+        </button>
 
-    <!-- History drawer overlay -->
-      <div class="sheet-tools collapsed" id="sheetTools">
-        <div class="doc-toolbar">
-          <label for="docUpload" class="doc-action-btn upload-btn">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7b3ff2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><polyline points="7 9 12 4 17 9"/><line x1="12" y1="4" x2="12" y2="16"/></svg>
-            <span>Upload File</span>
-            <input type="file" id="docUpload" accept=".pdf,.doc,.docx,.txt,.ppt,.pptx" onchange="handleDocUpload(event)" hidden />
-          </label>
-          <button type="button" class="doc-action-btn view-files-btn" onclick="showUploadedFiles()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7b3ff2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
-            <span>View Files</span>
-          </button>
-        </div>
-        <div class="doc-status" id="docStatus">No document uploaded yet.</div>
+        <button type="button" class="attach-item" onclick="document.getElementById('photoUpload').click(); toggleAttachMenu();">
+          <div class="attach-icon" style="background: #f97316;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 19V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12"/>
+              <rect x="3" y="3" width="18" height="14" rx="2"/>
+              <circle cx="12" cy="10" r="3"/>
+            </svg>
+          </div>
+          <span>Upload Photo</span>
+          <input type="file" id="photoUpload" accept="image/*" capture="environment" onchange="handlePhotoUpload(event)" hidden />
+        </button>
       </div>
 
     </div>
-
-    <div id="voiceStatusBox" class="voice-status-box hidden">
-      <div class="voice-status-heading">Voice input</div>
-      <div class="voice-status-text" id="voiceStatus">Inactive</div>
-      <button type="button" class="pill-btn" onclick="toggleVoice()">Toggle</button>
+    
+    <!-- Voice Recording Indicator -->
+    <div id="voiceRecordingBox" class="voice-recording-box hidden">
+      <p class="recording-label">Voice Note</p>
+      <div class="recording-waveform">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="recording-time" id="recordingTime">0:00</div>
+      <div class="recording-actions">
+        <button type="button" class="recording-action cancel" title="Cancel" onclick="cancelRecording()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+        <button type="button" class="recording-action mic" aria-label="Recording">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+            <line x1="8" y1="22" x2="16" y2="22" />
+          </svg>
+        </button>
+        <button type="button" class="recording-action send" title="Send" onclick="sendRecording()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13" />
+            <polygon points="22 2 15 22 11 13 2 9 22 2" />
+          </svg>
+        </button>
+      </div>
     </div>
 
     <!-- Chat History Drawer -->
     <div class="history-drawer hidden" id="historyDrawer" onclick="closeHistoryOnBackdrop(event)">
       <div class="history-container" onclick="event.stopPropagation()">
         <div class="history-header">
-          <h3>Chat History</h3>
-          <button type="button" class="close-history-chip" onclick="toggleHistoryDrawer()">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-            Close
-          </button>
+          <div class="history-title-wrap">
+            <h3>Chat History</h3>
+            <p class="history-sub">Recent conversations and quick references</p>
+          </div>
         </div>
         <div class="history-content" id="historyContent">
           <p class="history-empty">No chat history yet</p>
@@ -122,6 +202,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Toast notifications (non-chat) -->
+  <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- Context (branch/sem/batch) Modal -->
   <div class="context-modal hidden" id="contextModal">
@@ -188,6 +271,11 @@
     </div>
   </div>
 
+  <script>
+    // Runtime API base. For Vercel demo we default to same origin so serverless APIs are reachable at /api.
+    // Locally you can set this to 'http://localhost:4000' if you run the Node server.
+    window.__API_BASE__ = window.__API_BASE__ || '';
+  </script>
   <script src="./script.js" defer></script>
 </body>
 </html>
